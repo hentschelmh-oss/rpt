@@ -92,12 +92,19 @@ solange sie läuft.
 
 ## Startseite
 
-Jede Tageskarte listet ihre Übungen mit dem Gewicht, das dort aktuell als Satz 1
-anläge, gerundet auf das eingestellte Raster. Rechts oben steht, wann der Tag zuletzt
-dran war, bei einer laufenden Einheit stattdessen der Stand in Sätzen.
+Oben vier Zahlen: Einheiten dieser Woche, Wochenserie, Einheiten gesamt und der
+Kraftzuwachs über alle Übungen. Letzterer ist je Übung das geschätzte 1RM von heute
+gegen das der ersten erfassten Einheit, über alle Übungen gemittelt. Gleich
+gewichtet, damit Kreuzheben den Bizeps nicht überdeckt.
 
-Gerechnet wird ohne Deload, auch wenn gerade eine Deload-Einheit läuft: die
-Übersicht zeigt den Stand, nicht den Tag.
+Darunter die Trainingswahl als drei schmale Tasten, der fällige Tag dunkel gefüllt.
+Fällig ist der Tag, der am längsten zurückliegt.
+
+Darunter jede Übung genau einmal, unabhängig davon, an wie vielen Tagen sie steht.
+Je Karte das aktuelle Arbeitsgewicht, die Veränderung über die gezeigten Einheiten,
+und die letzten sechs Einheiten als Säulen. Die Höhe ist der Stand innerhalb dieser
+sechs, die Farbe der Vergleich zur Einheit davor: dunkel stärker, grau gehalten, rot
+schwächer. Unter jeder Säule stehen Gewicht und Wiederholungen von Satz 1.
 
 ## Freiwilliger Block
 
@@ -167,7 +174,6 @@ Unter „Fortschritt" je Übung auswählbar. Die obere Kurve zeigt das Arbeitsge
 Satz 1, die untere das nach Epley geschätzte 1RM aus Gewicht und Wiederholungen von
 Satz 1. Letzteres steigt auch, wenn das Gewicht gleich bleibt und die Wiederholungen
 zunehmen, macht also Fortschritt sichtbar, den die reine Gewichtskurve verschluckt.
-Deload-Einheiten sind aus beiden Kurven ausgenommen.
 
 Als SVG direkt im Code gezeichnet, keine Bibliothek.
 
@@ -209,12 +215,15 @@ Zwei Dinge löschen den Stand trotzdem:
 - Startlast: die App warnt, wenn Satz 1 unter Ziel−1 liegt oder deutlich darüber.
 - Aufwärmen: 2–5 Sätze à 3–6 Wdh. von 40 bis 67 % der ersten Arbeitslast, mit
   konkreten Zahlen für die erste Übung des Tages.
-- Klimmzüge: Körpergewicht bis 10 saubere Wiederholungen, dann +5 kg. Unter 6
-  Wiederholungen Hinweis auf Latzug oder Band.
+- Klimmzüge auf einer Achse: minus ist Hilfe durch ein Band, null ist das eigene
+  Körpergewicht, plus ist Zusatzgewicht. Am Band wird die Hilfe um 5 kg reduziert,
+  sobald das Ziel geknackt ist, also ein dünneres Band. Ab 10 sauberen
+  Wiederholungen ohne Band kommen 5 kg dran, danach normale doppelte Progression.
 - Satzpausen mindestens 3 Minuten, bei Kreuzheben und Squat mehr; Isolation 90
   Sekunden für abwechselndes Arbeiten.
-- Deload-Tage statt Deload-Wochen: Schalter oben am Trainingstag, senkt alle Lasten
-  um 15 % und nimmt die Einheit aus der Progression heraus.
+- Abgebrochene Einheiten werden gespeichert und treiben die Progression, zählen aber
+  nicht für Wochenzahl und Serie. Im Verlauf stehen sie als „abgebrochen".
+- Kein Deload: bewusst weggelassen. Wer reduzieren will, dreht das Gewicht runter.
 
 ## Ausrüstung
 
@@ -223,7 +232,13 @@ Maschinen und der Scheibensatz. Steht in den Einstellungen.
 
 Einzutragen ist das **gröbste** Raster, das in einem der genutzten Studios vorkommt.
 Dann lässt sich jedes Gewicht überall auflegen und es gibt nie eine Last, die vor
-Ort nicht geht. Satz 1 wird auf dieses Raster abgerundet, nie aufgerundet.
+Ort nicht geht. Satz 1 ist exakt der eingetragene Wert, nur die abgeleiteten Sätze
+werden auf das Raster gerundet.
+
+An der Langhantel springen Plus und Minus in diesem Raster, sonst in 1-kg-Schritten.
+Unter jeder Satzzeile stehen die Scheiben je Seite und ihre Summe. Geht eine
+eingetippte Zahl mit den vorhandenen Scheiben nicht auf, steht dort die Kombination,
+die am nächsten dran liegt.
 
 Übungen an Maschinen oder Kurzhanteln, die anders abgestuft sind, bekommen im
 Übungsmenü einen eigenen Schritt. Leer heißt Standard.
