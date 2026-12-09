@@ -544,6 +544,13 @@ function plan(ex){
   return out;
 }
 
+/* Die Bänder aus dem Set, von dick nach dünn. Die Spannen auf der
+   Verpackung überlappen stark, deshalb steht hier je Band der Bereich,
+   in dem es praktisch die richtige Wahl ist. Anderes Set, andere Zahlen. */
+const BANDS = [{ab:30, n:'Grün'}, {ab:20, n:'Lila'},
+               {ab:12, n:'Schwarz'}, {ab:0.1, n:'Rot'}];
+function bandName(kg){ const b = BANDS.find(x => kg >= x.ab); return b ? b.n : ''; }
+
 /* Eine Stufe der Klimmzug-Leiter in Worten. */
 function bwLabel(val, plain){
   const u = plain ? '' : '<i>kg</i>';
@@ -562,7 +569,10 @@ function label(ex, val){
 function sub(ex, val, total){
   // Ohne Stange ist nichts aufzulegen, da ist die Zahl selbst schon die Hantel.
   if(ex.mode==='side') return barOf(ex) > 0 ? plates(val) : '';
-  if(ex.mode==='bw')   return val!==0 ? fmt(total)+' ges.' : '';
+  if(ex.mode==='bw'){
+    if(val < 0) return bandName(-val)+'  ·  '+fmt(total)+' ges.';
+    return val > 0 ? fmt(total)+' ges.' : '';
+  }
   return '';
 }
 /* Was je Seite auf die Stange kommt, und was das ergibt. Geht das Gewicht
@@ -667,7 +677,7 @@ function exCard(ex){
   const bw = bwEx && t <= 0;          // Wiederholungen sind die Kennzahl
   const all = exLog(ex.id).filter(p => !p.dl), pts = all.slice(-6);
   const tag = ex.mode === 'side' ? 'je Seite'
-    : bwEx ? (t < 0 ? 'Wdh. · Band ' + fmt(-t) + ' kg'
+    : bwEx ? (t < 0 ? 'Wdh. · ' + bandName(-t) + ', ' + fmt(-t) + ' kg'
             : t === 0 ? 'Wdh. · ohne Band' : 'Zusatzgewicht')
     : 'Gesamt';
   const lastP = all[all.length-1];
@@ -1018,11 +1028,11 @@ function coach(ex, rec, p, cur){
     if(t < 0){
       if(r >= ex.goal){
         const nx = Math.min(0, t + bandStep(ex));
-        return line(nx === 0 ? 'Ziel geknackt. Nächstes Mal ohne Band.'
-          : `Ziel geknackt. Nächstes Mal ${fmt(-nx)} kg Hilfe, also ein dünneres Band.`);
+        return line(nx === 0 ? 'Ziel erreicht. Nächstes Mal ohne Band.'
+          : `Ziel erreicht. Nächstes Mal ${bandName(-nx)}, ${fmt(-nx)} kg Hilfe.`);
       }
       if(r < 3) return line('Unter 3 Wdh. — nimm ein dickeres Band.');
-      return line(`Noch ${ex.goal - r} Wdh. bis zum dünneren Band.`);
+      return line(`Noch ${ex.goal - r} Wdh. bis zum nächsten Band.`);
     }
     if(t === 0){
       if(r >= 10) return line('Bereit für Zusatzgewicht: nächstes Mal 5 kg.');
