@@ -589,7 +589,10 @@ function habit(){
       <div class="stat"><b>${voll.length}</b><span>Einheiten</span></div>
       ${(() => { const g = totalGain(); return g == null ? '' :
         `<div class="stat"><b class="${g < 0 ? 'neg' : ''}">${
-          g >= 0 ? '+' : ''}${g}<i>%</i></b><span>Kraft gesamt</span></div>`; })()}
+          g >= 0 ? '+' : ''}${g}<i>%</i></b><span>${st.gainFrom
+            ? 'Kraft seit ' + new Date(st.gainFrom + 'T00:00')
+                .toLocaleDateString('de-DE', {day:'2-digit', month:'2-digit'})
+            : 'Kraft gesamt'}</span></div>`; })()}
     </div>`;
 }
 
@@ -691,9 +694,10 @@ function exLog(exId){
    nicht überdeckt. */
 function totalGain(){
   const ids = {}, vals = [];
+  const from = st.gainFrom ? new Date(st.gainFrom + 'T00:00').getTime() : 0;
   st.days.forEach(d => d.ex.forEach(e => { ids[e.id] = 1; }));
   Object.keys(ids).forEach(id => {
-    const l = exLog(id).filter(p => !p.dl);
+    const l = exLog(id).filter(p => !p.dl && p.d.getTime() >= from);
     if(l.length > 1 && l[0].v > 0) vals.push(l[l.length-1].v / l[0].v);
   });
   if(!vals.length) return null;
@@ -1015,15 +1019,40 @@ function suggestStart(ex){
    dranhängen. Alles auf einer Achse: minus ist Band, null ist blank,
    plus ist Zusatzgewicht. */
 function bandStep(ex){ return Math.max(stepOf(ex), 5); }
-function nextBw(ex, cur, reps){
+
+/* Zwei Einheiten in Folge deutlich unter dem Ziel, und beide mit demselben
+   Gewicht: das ist ein Hänger, kein schlechter Tag. */
+function stalled(ex, base, reps, prev){
+  return reps <= ex.goal - 2 && prev
+      && Math.abs(prev.val - base) < 1e-9 && prev.reps <= ex.goal - 2;
+}
+
+function nextBw(ex, cur, reps, prev){
   if(cur < 0){                                   // noch am Band
-    if(reps > ex.goal) return Math.min(0, cur + bandStep(ex));
+    if(reps >= ex.goal) return Math.min(0, cur + bandStep(ex));
+    if(stalled(ex, cur, reps, prev)) return Math.max(-st.bw, cur - bandStep(ex));
     return cur;
   }
   if(cur === 0){                                 // am eigenen Körpergewicht
     return reps >= 10 ? 5 : 0;                   // Guide: ab 10 sauberen Wdh. beladen
   }
-  return reps > ex.goal ? round(cur + incOf(ex), stepOf(ex)) : cur;
+  if(reps >= ex.goal) return round(cur + incOf(ex), stepOf(ex));
+  if(stalled(ex, cur, reps, prev))
+    return fromTotal(ex, toTotal(ex, cur, st.bw) * .9, st.bw, true);
+  return cur;
+}
+
+/* Das Arbeitsgewicht für das nächste Mal. Ziel erreicht oder übertroffen:
+   hoch um einen Schritt. Knapp drunter: halten und nochmal angreifen.
+   Zwei Wiederholungen oder mehr drunter, und das zum zweiten Mal in Folge:
+   zurück um 10 %. Ein einzelner schwacher Tag ändert nichts, der sagt mehr
+   über Schlaf und Essen als über die Kraft. */
+function nextTop(ex, base, reps, prev){
+  if(ex.mode === 'bw') return nextBw(ex, base, reps, prev);
+  if(reps >= ex.goal)  return round(base + incOf(ex), stepOf(ex));
+  if(stalled(ex, base, reps, prev))
+    return fromTotal(ex, toTotal(ex, base, st.bw) * .9, st.bw, true);
+  return topOf(ex);
 }
 
 /* Höchstens ein Hinweis je Übung, und immer nur eine Zeile. */
@@ -1035,26 +1064,26 @@ function coach(ex, rec, p, cur){
   if(ex.mode === 'bw'){
     const t = topOf(ex);
     if(t < 0){
-      if(r > ex.goal){
+      if(r >= ex.goal){
         const nx = Math.min(0, t + bandStep(ex));
         return line(nx === 0 ? 'Ziel geknackt. Nächstes Mal ohne Band.'
           : `Ziel geknackt. Nächstes Mal ${fmt(-nx)} kg Hilfe, also ein dünneres Band.`);
       }
       if(r < 3) return line('Unter 3 Wdh. — nimm ein dickeres Band.');
-      return line(`Noch ${ex.goal + 1 - r} Wdh. bis zum dünneren Band.`);
+      return line(`Noch ${ex.goal - r} Wdh. bis zum dünneren Band.`);
     }
     if(t === 0){
       if(r >= 10) return line('Bereit für Zusatzgewicht: nächstes Mal 5 kg.');
       if(r < 3)   return line('Unter 3 Wdh. — lieber wieder mit Band.');
       return line(`Noch ${10 - r} Wdh. bis Zusatzgewicht.`);
     }
-    if(r > ex.goal) return line(`Ziel geknackt. Nächstes Mal ${fmt(t + incOf(ex))} kg Zusatz.`);
+    if(r >= ex.goal) return line(`Ziel erreicht. Nächstes Mal ${fmt(t + incOf(ex))} kg Zusatz.`);
     return '';
   }
   if(r < ex.goal - 1)             return line(`Zu schwer. Passend wären ${fit()} kg.`);
   if(cur === 1 && r >= ex.goal+3) return line(`Zu leicht. Passend wären ${fit()} kg.`);
-  if(cur === ex.sets && r > ex.goal)
-    return line(`Ziel geknackt. Nächstes Mal ${fmt(topOf(ex) + incOf(ex))} kg.`);
+  if(cur === ex.sets && r >= ex.goal)
+    return line(`Ziel erreicht. Nächstes Mal ${fmt(topOf(ex) + incOf(ex))} kg.`);
   return '';
 }
 
@@ -1192,6 +1221,12 @@ function vSettings(){
    + `<div class="ex" style="padding:16px">
       <div class="field"><label>Körpergewicht (kg) — Basis für Klimmzüge</label>
         <input type="number" inputmode="decimal" step="any" id="f-bw" value="${st.bw}"></div>
+      <div class="field"><label>Kraftzuwachs messen ab</label>
+        <input type="date" id="f-gain" value="${st.gainFrom || ''}"></div>
+      <p style="font-size:12px;color:var(--mute);margin:-4px 0 12px;line-height:1.5">
+        Leer heißt: seit der ersten erfassten Einheit. Die ersten Wochen sind
+        meistens eher Einpendeln als Kraftzuwachs, deshalb kann ein späterer
+        Start das ehrlichere Bild geben.</p>
       <button class="btn primary" data-savebw="1">Speichern</button></div>
       <div class="hr"></div>
       <div class="eyebrow" style="margin-bottom:8px">Freiwilliger Block</div>
@@ -1257,8 +1292,12 @@ function reapply(li, exId){
   if(!entry || !ex) return false;
   const r = entry.sets[0].reps;
   let nt = entry.oldTop;
-  if(ex.mode==='bw') nt = nextBw(ex, entry.sets[0].val, r);
-  else if(r > ex.goal) nt = round(entry.sets[0].val + incOf(ex), stepOf(ex));
+  let prev = null;
+  for(let i = li-1; i >= 0; i--){
+    const q = st.log[i].ex.find(x => x.id === exId);
+    if(q && q.sets && q.sets.length){ prev = q.sets[0]; break; }
+  }
+  nt = nextTop(ex, entry.sets[0].val, r, prev);
   const changed = nt !== entry.newTop;
   entry.newTop = nt; setTop(ex, nt);
   return changed;
@@ -1435,11 +1474,7 @@ document.addEventListener('click', e => {
       const used = st.sess.ex[i].w;
       const p = plan(ex), oldTop = topOf(ex);
       const base = used[0] != null ? used[0] : p[0].val;   // was wirklich auf der Stange lag
-      if(ex.mode === 'bw'){
-        setTop(ex, nextBw(ex, base, reps[0]));
-      } else if(reps[0] > ex.goal){
-        setTop(ex, round(base + incOf(ex), stepOf(ex)));                // doppelte Progression
-      }
+      setTop(ex, nextTop(ex, base, reps[0], (lastSession(ex.id) || {sets:[]}).sets[0]));
       entry.ex.push({ id:ex.id, name:ex.name, oldTop, newTop:topOf(ex), mode:ex.mode,
         sets: reps.map((r, n) => {
           const v = used[n] != null ? used[n] : p[n].val;
@@ -1466,6 +1501,8 @@ document.addEventListener('click', e => {
     st.bw = parseFloat(String(document.getElementById('f-bw').value).replace(',','.')) || st.bw;
     const ev = document.getElementById('f-every');
     if(ev) st.backupEvery = Math.max(1, parseInt(ev.value) || 3);
+    const gf = document.getElementById('f-gain');
+    if(gf) st.gainFrom = gf.value || '';
     save(); view = {name:'home'}; return render();
   }
 
