@@ -315,7 +315,7 @@ const DEFAULTS = {
   // ACHTUNG: v nur hochzählen, wenn der gespeicherte Stand absichtlich
   // verworfen werden soll. Sonst sind Verlauf und Gewichte weg. Für
   // Strukturänderungen stattdessen migrate() erweitern.
-  v: 6,
+  v: 7,
   bw: 80,                                  // Körpergewicht für Klimmzüge
   sound: true,                             // Signalton am Pausenende
   // Freiwilliger Zusatzblock. Zählt bewusst nicht in die Wochenserie:
@@ -346,7 +346,7 @@ const DEFAULTS = {
       {id:'tri', name:'Trizeps',        goal:10, sets:2, bd:.10, mode:'total',bar:0, top:{}, inc:0,    rest:90},
     ]},
     { id:'d3', name:'Tag 3', sub:'Squat · Klimmzüge · Bizeps', ex:[
-      {id:'sq',  name:'Squat',          goal:10, sets:3, bd:.10, mode:'side', bar:20, top:{}, inc:2.5, rest:240},
+      {id:'sq',  name:'Squat',          goal:8,  sets:3, bd:.10, mode:'side', bar:20, top:{}, inc:2.5, rest:240},
       {id:'cu',  name:'Klimmzüge',      goal:8,  sets:3, bd:.10, mode:'bw',   bar:0, top:{}, inc:0, rest:180},
       {id:'bi',  name:'Bizeps',         goal:10, sets:2, bd:.10, mode:'side', bar:0, top:{}, inc:0, rest:90},
     ]},
@@ -365,7 +365,8 @@ function load(){
       if(p && p.v === 3) migrate3(p);
       if(p && p.v === 4) migrate4(p);
       if(p && p.v === 5) migrate5(p);
-      if(p && p.v === 6){ backfill(p); return p; }
+      if(p && p.v === 6) migrate6(p);
+      if(p && p.v === 7){ backfill(p); return p; }
     }
   } catch(e){}
   return JSON.parse(JSON.stringify(DEFAULTS));
@@ -451,6 +452,15 @@ function migrate5(p){
     if((e.id === 'dl' || e.id === 'sq') && !(e.inc > 0)) e.inc = 2.5;
   }));
   p.v = 6;
+}
+
+/* v6 -> v7: Squat auf die Spanne aus dem Guide. 6 bis 8 statt 10, damit
+   die Übung dieselbe Sprache spricht wie der Rest des Plans. */
+function migrate6(p){
+  (p.days || []).forEach(d => (d.ex || []).forEach(e => {
+    if(e.id === 'sq' && e.goal === 10) e.goal = 8;
+  }));
+  p.v = 7;
 }
 
 /* ---------- Rechnen ---------- */
