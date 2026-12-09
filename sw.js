@@ -1,5 +1,5 @@
 /* Cache-first: die App startet auch komplett ohne Netz. */
-const CACHE = 'rpt-v26';
+const CACHE = 'rpt-v27';
 const FILES = ['./', './index.html', './manifest.webmanifest',
   './icon-180.png', './icon-512.png', './icon-180.png?v=2', './icon-512.png?v=2'];
 
