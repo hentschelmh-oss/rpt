@@ -315,7 +315,7 @@ const DEFAULTS = {
   // ACHTUNG: v nur hochzählen, wenn der gespeicherte Stand absichtlich
   // verworfen werden soll. Sonst sind Verlauf und Gewichte weg. Für
   // Strukturänderungen stattdessen migrate() erweitern.
-  v: 5,
+  v: 6,
   bw: 80,                                  // Körpergewicht für Klimmzüge
   sound: true,                             // Signalton am Pausenende
   // Freiwilliger Zusatzblock. Zählt bewusst nicht in die Wochenserie:
@@ -333,10 +333,10 @@ const DEFAULTS = {
   backupEvery: 3,                          // nach wie vielen Einheiten erinnert wird
   // Eine Ausrüstung, kein Umschalten. Der kleinste Schritt ist der gröbste,
   // den du irgendwo vorfindest, damit jede Last überall auflegbar ist.
-  equip: {bar:20, step:2.5, stack:1, plates:[20,15,10,5,2.5]},
+  equip: {bar:20, step:1.25, stack:1, plates:[20,15,10,5,2.5,1.25]},
   days: [
     { id:'d1', name:'Tag 1', sub:'Deadlift · Overhead Press · Bizeps', ex:[
-      {id:'dl',  name:'Deadlift',       goal:6,  sets:2, bd:.10, mode:'side', bar:20, top:{}, inc:0, rest:240},
+      {id:'dl',  name:'Deadlift',       goal:6,  sets:2, bd:.10, mode:'side', bar:20, top:{}, inc:2.5, rest:240},
       {id:'ohp', name:'Overhead Press', goal:8,  sets:3, bd:.05, mode:'side', bar:20, top:{}, inc:0, rest:180},
       {id:'bi',  name:'Bizeps',         goal:10, sets:2, bd:.10, mode:'side', bar:0, top:{}, inc:0, rest:90},
     ]},
@@ -346,7 +346,7 @@ const DEFAULTS = {
       {id:'tri', name:'Trizeps',        goal:10, sets:2, bd:.10, mode:'total',bar:0, top:{}, inc:0,    rest:90},
     ]},
     { id:'d3', name:'Tag 3', sub:'Squat · Klimmzüge · Bizeps', ex:[
-      {id:'sq',  name:'Squat',          goal:10, sets:3, bd:.10, mode:'side', bar:20, top:{}, inc:0, rest:240},
+      {id:'sq',  name:'Squat',          goal:10, sets:3, bd:.10, mode:'side', bar:20, top:{}, inc:2.5, rest:240},
       {id:'cu',  name:'Klimmzüge',      goal:8,  sets:3, bd:.10, mode:'bw',   bar:0, top:{}, inc:0, rest:180},
       {id:'bi',  name:'Bizeps',         goal:10, sets:2, bd:.10, mode:'side', bar:0, top:{}, inc:0, rest:90},
     ]},
@@ -364,7 +364,8 @@ function load(){
       if(p && p.v === 2) migrate(p);
       if(p && p.v === 3) migrate3(p);
       if(p && p.v === 4) migrate4(p);
-      if(p && p.v === 5){ backfill(p); return p; }
+      if(p && p.v === 5) migrate5(p);
+      if(p && p.v === 6){ backfill(p); return p; }
     }
   } catch(e){}
   return JSON.parse(JSON.stringify(DEFAULTS));
@@ -434,6 +435,22 @@ function migrate4(p){
   }));
   if(p.sess && p.sess.ex) p.sess.ex.forEach(e => { if(MAP[e.id]) e.id = MAP[e.id]; });
   p.v = 5;
+}
+
+/* v5 -> v6: eigene 1,25er Scheiben kommen ins Studio mit. Damit wird das
+   Raster feiner und Oberkörperübungen steigen in 2,5 kg gesamt, wie es der
+   Guide vorsieht. Kreuzheben und Squat behalten ihre 5 kg gesamt. */
+function migrate5(p){
+  if(p.equip){
+    p.equip.step = Math.min(p.equip.step || 2.5, 1.25);
+    const pl = p.equip.plates || [];
+    if(!pl.some(x => Math.abs(x - 1.25) < 1e-9)) pl.push(1.25);
+    p.equip.plates = pl.sort((a,b) => b-a);
+  }
+  (p.days || []).forEach(d => (d.ex || []).forEach(e => {
+    if((e.id === 'dl' || e.id === 'sq') && !(e.inc > 0)) e.inc = 2.5;
+  }));
+  p.v = 6;
 }
 
 /* ---------- Rechnen ---------- */
@@ -1036,7 +1053,7 @@ function nextBw(ex, cur, reps, prev){
   if(cur === 0){                                 // am eigenen Körpergewicht
     return reps >= 10 ? 5 : 0;                   // Guide: ab 10 sauberen Wdh. beladen
   }
-  if(reps >= ex.goal) return round(cur + incOf(ex), stepOf(ex));
+  if(reps >= ex.goal) return round(cur, stepOf(ex)) + incOf(ex);
   if(stalled(ex, cur, reps, prev))
     return fromTotal(ex, toTotal(ex, cur, st.bw) * .9, st.bw, true);
   return cur;
@@ -1049,7 +1066,7 @@ function nextBw(ex, cur, reps, prev){
    über Schlaf und Essen als über die Kraft. */
 function nextTop(ex, base, reps, prev){
   if(ex.mode === 'bw') return nextBw(ex, base, reps, prev);
-  if(reps >= ex.goal)  return round(base + incOf(ex), stepOf(ex));
+  if(reps >= ex.goal)  return round(base, stepOf(ex)) + incOf(ex);
   if(stalled(ex, base, reps, prev))
     return fromTotal(ex, toTotal(ex, base, st.bw) * .9, st.bw, true);
   return topOf(ex);
