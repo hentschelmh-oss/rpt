@@ -356,17 +356,28 @@ const DEFAULTS = {
 
 let st = load(), view = {name:'home'}, timer = null;
 
+/* Hebt einen gespeicherten Stand auf die aktuelle Fassung. Gilt für den
+   Speicher des Geräts genauso wie für eine eingelesene Sicherung, sonst
+   kommt eine alte Sicherung in einer Form zurück, die die App nicht mehr
+   versteht. Gibt null zurück, wenn daraus nichts zu machen ist. */
+function upgrade(p){
+  if(!p || typeof p !== 'object') return null;
+  if(p.v === 2) migrate(p);
+  if(p.v === 3) migrate3(p);
+  if(p.v === 4) migrate4(p);
+  if(p.v === 5) migrate5(p);
+  if(p.v === 6) migrate6(p);
+  if(p.v !== 7) return null;
+  backfill(p);
+  return p;
+}
+
 function load(){
   try {
     const r = S.getItem('rpt.state');
     if(r){
-      const p = JSON.parse(r);
-      if(p && p.v === 2) migrate(p);
-      if(p && p.v === 3) migrate3(p);
-      if(p && p.v === 4) migrate4(p);
-      if(p && p.v === 5) migrate5(p);
-      if(p && p.v === 6) migrate6(p);
-      if(p && p.v === 7){ backfill(p); return p; }
+      const p = upgrade(JSON.parse(r));
+      if(p) return p;
     }
   } catch(e){}
   return JSON.parse(JSON.stringify(DEFAULTS));
@@ -561,7 +572,7 @@ function sub(ex, val, total){
    mit den vorhandenen Scheiben nicht auf, steht hier die Kombination, die
    am nächsten dran liegt. */
 function plates(perSide){
-  const ps = eq().plates, sp = ps[ps.length-1];
+  const ps = eq().plates, sp = Math.min(...ps);
   const sum = Math.max(0, Math.round(perSide/sp)*sp);
   let r = sum; const parts = [];
   for(const p of ps){
@@ -1079,7 +1090,7 @@ function nextTop(ex, base, reps, prev){
   if(reps >= ex.goal)  return round(base, stepOf(ex)) + incOf(ex);
   if(stalled(ex, base, reps, prev))
     return fromTotal(ex, toTotal(ex, base, st.bw) * .9, st.bw, true);
-  return topOf(ex);
+  return base;
 }
 
 /* Höchstens ein Hinweis je Übung, und immer nur eine Zeile. */
@@ -1275,8 +1286,8 @@ function vSettings(){
         <div class="grid2">
           <div class="field"><label>Schritt an Maschinen (kg)</label>
             <input type="number" inputmode="decimal" step="any" id="e-stack" value="${eq().stack}"></div>
-          <div class="field"><label>Scheiben je Seite (kg)</label>
-            <input id="e-pl" value="${eq().plates.map(fmt).join(', ')}"></div>
+          <div class="field"><label>Scheiben je Seite, mit Leerzeichen getrennt</label>
+            <input id="e-pl" value="${eq().plates.map(fmt).join(' ')}"></div>
         </div>
         <p style="font-size:12px;color:var(--mute);margin:0 0 12px;line-height:1.5">
           Trag hier das gröbste Raster ein, das du irgendwo vorfindest. Dann lässt sich
@@ -1402,7 +1413,7 @@ document.addEventListener('click', e => {
     const num = id => parseFloat(String(document.getElementById(id).value).replace(',','.')) || 0;
     const e = st.equip;
     e.bar = num('e-bar'); e.step = num('e-step') || 2.5; e.stack = num('e-stack') || 1;
-    const pl = document.getElementById('e-pl').value.split(',')
+    const pl = document.getElementById('e-pl').value.split(/[\s;]+/)
       .map(x => parseFloat(x.replace(',','.'))).filter(x => x > 0).sort((a,b) => b-a);
     if(pl.length) e.plates = pl;
     save(); return render();
@@ -1589,7 +1600,11 @@ document.addEventListener('change', e => {
     let p; try { p = JSON.parse(r.result); } catch(err){ p = null; }
     if(!p || !Array.isArray(p.days) || !Array.isArray(p.log))
       return alert('Diese Datei ist kein Backup aus dieser App.');
-    st = p; save(); view = {name:'home'}; render();
+    // Eine ältere Sicherung wird beim Einlesen genauso hochgezogen wie der
+    // Speicher des Geräts, sonst fehlt zum Beispiel die Bizeps-Zusammenlegung.
+    const up = upgrade(p);
+    if(!up) return alert('Diese Sicherung lässt sich nicht einlesen.');
+    st = up; save(); view = {name:'home'}; render();
   };
   r.onerror = () => alert('Die Datei ließ sich nicht lesen.');
   r.readAsText(f);
