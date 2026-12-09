@@ -312,7 +312,7 @@ const DEFAULTS = {
   // ACHTUNG: v nur hochzählen, wenn der gespeicherte Stand absichtlich
   // verworfen werden soll. Sonst sind Verlauf und Gewichte weg. Für
   // Strukturänderungen stattdessen migrate() erweitern.
-  v: 7,
+  v: 8,
   bw: 80,                                  // Körpergewicht für Klimmzüge
   sound: true,                             // Signalton am Pausenende
   // Freiwilliger Zusatzblock. Zählt bewusst nicht in die Wochenserie:
@@ -344,7 +344,7 @@ const DEFAULTS = {
     ]},
     { id:'d3', name:'Tag 3', sub:'Squat · Klimmzüge · Bizeps', ex:[
       {id:'sq',  name:'Squat',          goal:8,  sets:3, bd:.10, mode:'side', bar:20, top:{}, inc:2.5, rest:240},
-      {id:'cu',  name:'Klimmzüge',      goal:8,  sets:3, bd:.10, mode:'bw',   bar:0, top:{}, inc:0, rest:180},
+      {id:'cu',  name:'Klimmzüge',      goal:8,  sets:3, bd:0,   mode:'bw',   bar:0, top:{}, inc:0, rest:180},
       {id:'bi',  name:'Bizeps',         goal:10, sets:2, bd:.10, mode:'side', bar:0, top:{}, inc:0, rest:90},
     ]},
   ],
@@ -364,7 +364,8 @@ function upgrade(p){
   if(p.v === 4) migrate4(p);
   if(p.v === 5) migrate5(p);
   if(p.v === 6) migrate6(p);
-  if(p.v !== 7) return null;
+  if(p.v === 7) migrate7(p);
+  if(p.v !== 8) return null;
   backfill(p);
   return p;
 }
@@ -469,6 +470,18 @@ function migrate6(p){
     if(e.id === 'sq' && e.goal === 10) e.goal = 8;
   }));
   p.v = 7;
+}
+
+/* v7 -> v8: Klimmzüge ohne Abstufung. Das Band zwischen den Sätzen zu
+   wechseln kostet mehr Zeit als es bringt, und die Hilfe eines Bandes lässt
+   sich ohnehin nicht auf 10 Prozent genau angeben. Ein Band für alle Sätze,
+   die Wiederholungen fallen von selbst. Die Progression hängt an Satz 1 und
+   bleibt davon unberührt. */
+function migrate7(p){
+  (p.days || []).forEach(d => (d.ex || []).forEach(e => {
+    if(e.id === 'cu') e.bd = 0;
+  }));
+  p.v = 8;
 }
 
 /* ---------- Rechnen ---------- */
@@ -1156,7 +1169,8 @@ function vEdit(){
       </div>
       <div class="grid2">
         <div class="field"><label>Breakdown je Satz</label><select id="f-bd">
-          ${opt(.05,'5 % — Bank, Press, Seal Row',ex.bd)}${opt(.10,'10 % — Kreuzheben, Squat, Rudern, Klimmzug, Isolation',ex.bd)}
+          ${opt(0,'0 % — gleiche Last in allen Sätzen',ex.bd)}
+          ${opt(.05,'5 % — Bank, Press, Seal Row',ex.bd)}${opt(.10,'10 % — Kreuzheben, Squat, Rudern, Isolation',ex.bd)}
           ${opt(.075,'7,5 % — eigene Anpassung',ex.bd)}</select></div>
         <div class="field"><label>Ladeart</label><select id="f-mode">
           ${opt('side','je Seite',ex.mode)}${opt('total','Gesamtgewicht',ex.mode)}${opt('bw','Körpergewicht + Zusatz',ex.mode)}</select></div>
