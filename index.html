@@ -214,7 +214,9 @@ input[type=number]{font-family:var(--mono)}
 .xv.d.neg b{color:var(--red)}
 .xt{display:flex;gap:5px;align-items:flex-end;margin-top:14px;
   padding-top:13px;border-top:1px solid var(--line)}
-.xcol{flex:1;min-width:0}
+.xcol{flex:1;min-width:0;background:none;border:0;padding:0;font:inherit;
+  color:inherit;display:block;-webkit-tap-highlight-color:transparent}
+.xcol:active .xbar u{opacity:.55}
 .xbar{height:40px;display:flex;align-items:flex-end}
 .xbar u{display:block;width:100%;border-radius:2px;background:var(--dim);
   min-height:4px;text-decoration:none}
@@ -658,12 +660,12 @@ function habit(){
    Bewusst ohne Deload gerechnet: die Übersicht zeigt den Stand, nicht den Tag. */
 function exLog(exId){
   const out = [];
-  st.log.forEach(l => {
+  st.log.forEach((l, i) => {
     const e = l.ex.find(x => x.id === exId);
     const s1 = e && e.sets && e.sets[0];
     if(!s1 || !s1.total) return;
     out.push({ v: s1.total * (1 + s1.reps/30), w: s1.val, reps: s1.reps,
-               d: new Date(l.date), dl: !!l.deload });
+               d: new Date(l.date), dl: !!l.deload, i });
   });
   return out;
 }
@@ -727,11 +729,13 @@ function exCard(ex){
     const h = 22 + 78 * (p.v - lo) / (hi - lo);
     const prev = i ? pts[i-1].v : p.v;
     const k = p.v > prev*1.004 ? 'up' : p.v < prev*0.996 ? 'down' : 'hold';
-    return `<div class="xcol"><div class="xbar">
+    const tag = p.d.toLocaleDateString('de-DE', {day:'2-digit', month:'2-digit'});
+    return `<button class="xcol" data-go='{"name":"histedit","i":${p.i},"from":{"name":"home"}}'
+      title="${tag}"><div class="xbar">
       <u class="${k}" style="height:${h.toFixed(1)}%"></u></div>
       <b>${bwEx ? p.reps : fmt(p.w)}</b><span>${bwEx
         ? (p.w < 0 ? '&minus;' + fmt(-p.w) + ' kg' : p.w > 0 ? '+' + fmt(p.w) + ' kg' : 'ohne Band')
-        : p.reps + '×'}</span></div>`;
+        : p.reps + '×'}</span></button>`;
   }).join('');
 
   return `<div class="xc">
@@ -1285,13 +1289,12 @@ function vHistEdit(){
   const d = new Date(s0.date).toLocaleDateString('de-DE',
     {weekday:'long', day:'2-digit', month:'2-digit', year:'2-digit'});
 
-  el.innerHTML = head(s0.dayName, '{"name":"hist"}')
+  el.innerHTML = head(s0.dayName, JSON.stringify(view.from || {name:'hist'}))
    + `<div class="eyebrow" style="margin:-10px 0 12px">${d}</div>`
    + s0.ex.map(e => {
       const fixing = view.fix && view.fix.id === e.id;
       const rows = e.sets.map((x, k) => `<div class="set${
           fixing && view.fix.n===k+1 ? ' edit' : ' active'}" data-hfix="${e.id}:${k+1}">
-          <div class="fill" style="width:100%"></div>
           <div class="n">${k+1}</div>
           <div class="w"><b>${e.mode==='bw' ? bwLabel(x.val)
             : fmt(x.val)+'<i>kg</i>'}</b></div>
