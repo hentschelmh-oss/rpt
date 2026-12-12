@@ -108,6 +108,10 @@ input[type=number]{font-family:var(--mono)}
 .btn{display:block;width:100%;text-align:center;padding:16px;border-radius:5px;
   font-weight:600;font-size:15px;letter-spacing:-.01em}
 .btn.primary{background:var(--dark);color:var(--onDark)}
+.drop{display:block;width:100%;margin-top:10px;background:none;border:0;padding:10px;
+  font:500 11px/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;
+  color:var(--dim);-webkit-tap-highlight-color:transparent}
+.drop.armed{color:var(--red);font-weight:600}
 .btn.ghost{border:1px solid var(--line);color:var(--mute);font-weight:500;font-size:14px;padding:13px}
 .btn+.btn{margin-top:7px}
 
@@ -937,7 +941,9 @@ function vDay(){
   + (started ? `<button class="btn primary" data-finish="1">${
        done ? 'Einheit abschließen'
             : `Einheit beenden · ${s.ex.filter(e => e.reps.length).length} von ${
-                d.ex.filter(ready).length} Übungen`}</button>` : '');
+                d.ex.filter(ready).length} Übungen`}</button>
+     <button class="drop${view.drop ? ' armed' : ''}" data-drop="1">${
+       view.drop ? 'Wirklich verwerfen? Nochmal tippen.' : 'Einheit verwerfen'}</button>` : '');
 }
 
 const num = v => parseFloat(String(v).replace(',','.')) || 0;
@@ -1368,8 +1374,9 @@ document.addEventListener('click', e => {
   if(st.rest && Date.now() > st.rest.end && !e.target.closest('.clock')){
     st.rest = null; save(); keepAwake(false);
   }
-  const t = e.target.closest('[data-go],[data-edit],[data-rep],[data-wt],[data-log],[data-finish],[data-savex],[data-savebw],[data-skip],[data-didbackup],[data-sound],[data-ex],[data-saveeq],[data-saveextra],[data-fix],[data-fixcancel],[data-seed],[data-settop],[data-hist],[data-hfix],[data-hsave],[data-hdel]');
+  const t = e.target.closest('[data-go],[data-edit],[data-rep],[data-wt],[data-log],[data-finish],[data-savex],[data-savebw],[data-skip],[data-didbackup],[data-sound],[data-ex],[data-saveeq],[data-saveextra],[data-fix],[data-fixcancel],[data-seed],[data-settop],[data-hist],[data-hfix],[data-hsave],[data-hdel],[data-drop]');
   if(!t) return;
+  if(view.drop && !t.dataset.drop) view.drop = false;
 
   if(t.dataset.go){ const g = JSON.parse(t.dataset.go); view.fix = null; view.reps = null; view.seed = null;
     view = g; return render(); }
@@ -1472,6 +1479,14 @@ document.addEventListener('click', e => {
     }
     view.fix = null; view.reps = null; save();
     view.keep = window.scrollY; return render();
+  }
+
+  // Zweimal tippen statt einer Systemabfrage: der erste Tipp entsichert,
+  // der zweite wirft weg. Jede andere Taste entschärft wieder.
+  if(t.dataset.drop){
+    if(!view.drop){ view.drop = true; view.keep = window.scrollY; return render(); }
+    st.sess = null; st.rest = null; save(); keepAwake(false);
+    view = {name:'home'}; return render();
   }
 
   if(t.dataset.finish){
