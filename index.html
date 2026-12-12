@@ -142,6 +142,8 @@ input[type=number]{font-family:var(--mono)}
 
 /* Zahlenfelder: direkt antippbar und eintippbar */
 .num{width:92px;flex:none;display:flex;align-items:baseline;justify-content:center;gap:3px}
+.num.band{padding:0 14px;min-width:92px;justify-content:center}
+.num.band b{font-size:19px;font-weight:600;letter-spacing:-.02em}
 .num input{width:100%;min-width:0;background:none;border:0;border-radius:0;padding:0;
   font:inherit;font-size:25px;font-weight:600;letter-spacing:-.04em;color:var(--fg);
   text-align:right;font-variant-numeric:tabular-nums;-webkit-appearance:none}
@@ -314,7 +316,7 @@ const DEFAULTS = {
   // ACHTUNG: v nur hochzählen, wenn der gespeicherte Stand absichtlich
   // verworfen werden soll. Sonst sind Verlauf und Gewichte weg. Für
   // Strukturänderungen stattdessen migrate() erweitern.
-  v: 8,
+  v: 9,
   bw: 80,                                  // Körpergewicht für Klimmzüge
   sound: true,                             // Signalton am Pausenende
   // Freiwilliger Zusatzblock. Zählt bewusst nicht in die Wochenserie:
@@ -367,7 +369,8 @@ function upgrade(p){
   if(p.v === 5) migrate5(p);
   if(p.v === 6) migrate6(p);
   if(p.v === 7) migrate7(p);
-  if(p.v !== 8) return null;
+  if(p.v === 8) migrate8(p);
+  if(p.v !== 9) return null;
   backfill(p);
   return p;
 }
@@ -486,6 +489,20 @@ function migrate7(p){
   p.v = 8;
 }
 
+/* v8 -> v9: die Bandhilfe war eine frei eingetippte Kilozahl, die niemand
+   kennen kann. Jetzt zaehlt die Farbe des Bandes. Ein bestehender Wert rutscht
+   auf das Band, das ihm am naechsten liegt. */
+function migrate8(p){
+  (p.days || []).forEach(d => (d.ex || []).forEach(e => {
+    if(e.mode === 'bw' && e.top < 0){
+      const a = -e.top;
+      const b = BANDS.reduce((x, y) => Math.abs(y.kg - a) < Math.abs(x.kg - a) ? y : x);
+      e.top = -b.kg;
+    }
+  }));
+  p.v = 9;
+}
+
 /* ---------- Rechnen ---------- */
 const round = (x, step) => Math.round(x/step)*step;
 
@@ -559,23 +576,39 @@ function plan(ex){
   return out;
 }
 
-/* Die Bänder aus dem Set, von dick nach dünn. Die Spannen auf der
-   Verpackung überlappen stark, deshalb steht hier je Band der Bereich,
-   in dem es praktisch die richtige Wahl ist. Anderes Set, andere Zahlen. */
-const BANDS = [{ab:30, n:'Grün'}, {ab:20, n:'Lila'},
-               {ab:12, n:'Schwarz'}, {ab:0.1, n:'Rot'}];
-function bandName(kg){ const b = BANDS.find(x => kg >= x.ab); return b ? b.n : ''; }
+/* Die Bänder aus dem Set, von dick nach dünn. Wie viel ein Band wirklich
+   trägt, hängt von der Dehnung ab und ist nicht messbar, ohne sich mit einer
+   Waage hineinzuhängen. Die Kilowerte hier sind deshalb nur Rechengrößen,
+   damit Verlauf und Kraftzuwachs eine Skala haben. Du wählst das Band, die
+   Zahl bleibt im Hintergrund. Anderes Set, andere Werte. */
+const BANDS = [{kg:38, n:'Grün'}, {kg:27, n:'Lila'},
+               {kg:18, n:'Schwarz'}, {kg:12, n:'Rot'}];
+/* Die Leiter von viel Hilfe bis gar keiner. */
+const LADDER = BANDS.map(b => -b.kg).concat([0]);
+
+function bandOf(val){
+  if(val >= 0) return null;
+  const a = -val;
+  return BANDS.reduce((b, x) => Math.abs(x.kg - a) < Math.abs(b.kg - a) ? x : b);
+}
+function bandName(val){ const b = bandOf(val); return b ? b.n : 'ohne Band'; }
+/* Eine Stufe die Leiter hinauf (dir dir weniger geholfen wird) oder hinab. */
+function bandMove(val, dir){
+  const i = LADDER.findIndex(x => Math.abs(x - (bandOf(val) ? -bandOf(val).kg : 0)) < 1e-9);
+  const j = Math.min(LADDER.length - 1, Math.max(0, (i < 0 ? 0 : i) + dir));
+  return LADDER[j];
+}
 
 /* Eine Stufe der Klimmzug-Leiter in Worten. */
 function bwLabel(val, plain){
   const u = plain ? '' : '<i>kg</i>';
-  if(val < 0) return 'Band '+fmt(-val)+u;
+  if(val < 0) return bandName(val);
   return val > 0 ? 'KG+'+fmt(val)+u : 'KG';
 }
 
 function label(ex, val){
   if(ex.mode==='bw'){
-    if(val < 0) return 'Band '+fmt(-val)+'<i>kg</i>';
+    if(val < 0) return bandName(val);
     return val > 0 ? 'KG+'+fmt(val)+'<i>kg</i>' : 'KG';
   }
   return fmt(val)+'<i>kg</i>';
@@ -584,10 +617,9 @@ function label(ex, val){
 function sub(ex, val, total){
   // Ohne Stange ist nichts aufzulegen, da ist die Zahl selbst schon die Hantel.
   if(ex.mode==='side') return barOf(ex) > 0 ? plates(val) : '';
-  if(ex.mode==='bw'){
-    if(val < 0) return bandName(-val)+'  ·  '+fmt(total)+' ges.';
-    return val > 0 ? fmt(total)+' ges.' : '';
-  }
+  // Beim Band steht die Farbe schon gross in der Zeile, eine Kilozahl
+  // daneben wuerde eine Genauigkeit vortaeuschen, die es nicht gibt.
+  if(ex.mode==='bw') return val > 0 ? fmt(total)+' ges.' : '';
   return '';
 }
 /* Was je Seite auf die Stange kommt, und was das ergibt. Geht das Gewicht
@@ -692,7 +724,7 @@ function exCard(ex){
   const bw = bwEx && t <= 0;          // Wiederholungen sind die Kennzahl
   const all = exLog(ex.id).filter(p => !p.dl), pts = all.slice(-6);
   const tag = ex.mode === 'side' ? 'je Seite'
-    : bwEx ? (t < 0 ? 'Wdh. · ' + bandName(-t) + ', ' + fmt(-t) + ' kg'
+    : bwEx ? (t < 0 ? 'Wdh. · ' + bandName(t)
             : t === 0 ? 'Wdh. · ohne Band' : 'Zusatzgewicht')
     : 'Gesamt';
   const lastP = all[all.length-1];
@@ -734,7 +766,7 @@ function exCard(ex){
       title="${tag}"><div class="xbar">
       <u class="${k}" style="height:${h.toFixed(1)}%"></u></div>
       <b>${bwEx ? p.reps : fmt(p.w)}</b><span>${bwEx
-        ? (p.w < 0 ? '&minus;' + fmt(-p.w) + ' kg' : p.w > 0 ? '+' + fmt(p.w) + ' kg' : 'ohne Band')
+        ? (p.w <= 0 ? bandName(p.w) : '+' + fmt(p.w) + ' kg')
         : p.reps + '×'}</span></button>`;
   }).join('');
 
@@ -881,10 +913,12 @@ function vDay(){
                  : editN <= cur ? rec.reps[editN-1] : (pe ? pe.reps : ex.goal);
       body = `<div class="entry">
         <div class="wrow"><span>${ex.mode==='bw'
-            ? (wOf(editN) < 0 ? 'Band' : 'Zusatz') : 'Gewicht'}</span>
-          <button data-wt="${ex.id}:${editN}:-1">&minus;</button>
-          <label class="num"><input id="wv-${ex.id}" inputmode="decimal"
-            data-set="${ex.id}:${editN}" value="${fmt(wOf(editN))}"><i>kg</i></label>
+            ? (wOf(editN) > 0 ? 'Zusatz' : 'Band') : 'Gewicht'}</span>
+          <button data-wt="${ex.id}:${editN}:-1">&minus;</button>${
+          ex.mode==='bw' && wOf(editN) <= 0
+            ? `<label class="num band"><b>${bandName(wOf(editN))}</b></label>`
+            : `<label class="num"><input id="wv-${ex.id}" inputmode="decimal"
+            data-set="${ex.id}:${editN}" value="${fmt(wOf(editN))}"><i>kg</i></label>`}
           <button data-wt="${ex.id}:${editN}:1">+</button></div>
         <div class="wrow"><span>Wdh.</span>
           <button data-rep="-1">&minus;</button>
@@ -987,9 +1021,9 @@ function suggestStart(ex){
   const l = lastSession(ex.id);
   if(l && l.sets[0]) return l.sets[0].val;
   const sp = stepOf(ex);
-  // Klimmzüge starten mit Band, nicht bei null. 35 kg entspricht dem grünen
-  // Band, das der Hersteller bei 87 kg und wenigen freien Klimmzügen empfiehlt.
-  if(ex.mode === 'bw') return -round(35, sp);
+  // Klimmzüge starten mit dem dicksten Band. Der Hersteller empfiehlt bei
+  // 87 kg und wenigen freien Klimmzügen das grüne.
+  if(ex.mode === 'bw') return LADDER[0];
   return round(ex.mode === 'side' ? sp*8 : sp*10, sp);
 }
 
@@ -997,8 +1031,6 @@ function suggestStart(ex){
    wegnehmen, dann am eigenen Körpergewicht hängen, und erst dann Gewicht
    dranhängen. Alles auf einer Achse: minus ist Band, null ist blank,
    plus ist Zusatzgewicht. */
-function bandStep(ex){ return Math.max(stepOf(ex), 5); }
-
 /* Zwei Einheiten in Folge deutlich unter dem Ziel, und beide mit demselben
    Gewicht: das ist ein Hänger, kein schlechter Tag. */
 function stalled(ex, base, reps, prev){
@@ -1008,8 +1040,8 @@ function stalled(ex, base, reps, prev){
 
 function nextBw(ex, cur, reps, prev){
   if(cur < 0){                                   // noch am Band
-    if(reps >= ex.goal) return Math.min(0, cur + bandStep(ex));
-    if(stalled(ex, cur, reps, prev)) return Math.max(-st.bw, cur - bandStep(ex));
+    if(reps >= ex.goal) return bandMove(cur, 1);            // dünneres Band
+    if(stalled(ex, cur, reps, prev)) return bandMove(cur, -1);  // dickeres Band
     return cur;
   }
   if(cur === 0){                                 // am eigenen Körpergewicht
@@ -1044,11 +1076,11 @@ function coach(ex, rec, p, cur){
     const t = topOf(ex);
     if(t < 0){
       if(r >= ex.goal){
-        const nx = Math.min(0, t + bandStep(ex));
+        const nx = bandMove(t, 1);
         return line(nx === 0 ? 'Ziel erreicht. Nächstes Mal ohne Band.'
-          : `Ziel erreicht. Nächstes Mal ${bandName(-nx)}, ${fmt(-nx)} kg Hilfe.`);
+          : `Ziel erreicht. Nächstes Mal ${bandName(nx)}.`);
       }
-      if(r < 3) return line('Unter 3 Wdh. — nimm ein dickeres Band.');
+      if(r < 3) return line(`Unter 3 Wdh. — nimm ${bandName(bandMove(t, -1))}.`);
       return line(`Noch ${ex.goal - r} Wdh. bis zum nächsten Band.`);
     }
     if(t === 0){
@@ -1390,8 +1422,10 @@ document.addEventListener('click', e => {
     const rec = st.sess.ex.find(x => x.id === id);
     const box = document.getElementById('wv-'+id);
     const cur = box ? num(box.value) : (rec.w[n-1] != null ? rec.w[n-1] : plan(ex)[n-1].val);
-    const lo = ex.mode === 'bw' ? -st.bw : 0;
-    const nv = Math.max(lo, bump(ex, cur, Number(dir)));
+    // Beim Band geht es stufenweise durch die Farben, nicht in Kilo.
+    const nv = ex.mode === 'bw' && (cur < 0 || (cur === 0 && Number(dir) < 0))
+      ? bandMove(cur, Number(dir))
+      : Math.max(ex.mode === 'bw' ? -st.bw : 0, bump(ex, cur, Number(dir)));
     stashReps(id);
     applyWeight(ex, rec, n, nv);
     save(); view.keep = window.scrollY; return render();
