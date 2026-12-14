@@ -571,13 +571,24 @@ function fromTotal(ex, total, bw, down){
 }
 
 // Die Pyramide: Satz 1 ist der Anker, alle anderen hängen daran
-function plan(ex){
-  // Deload-Tag: Guide empfiehlt Deload-Tage statt -wochen, alle Lasten −15 %
-  // Satz 1 ist genau das eingetragene Gewicht, ohne Umrechnung.
-  const v1 = topOf(ex);
-  const t1 = toTotal(ex, v1, st.bw), out = [];
+/* Satz 1 ist der Anker, exakt das eingetragene Gewicht. Die folgenden Sätze
+   stehen um den Breakdown darunter.
+
+   Sobald Satz 1 gefahren ist, zählt nicht mehr die Absicht, sondern das
+   Ergebnis: aus Gewicht und Wiederholungen wird die Last zurückgerechnet,
+   die das Ziel getroffen hätte, und die weiteren Sätze gehen von dort aus.
+   Wer bei Ziel 8 nur 4 schafft, bekommt also nicht 95 % von zu viel, sondern
+   95 % von dem, was heute wirklich drin ist. Nach oben gedeckelt bleibt es
+   bei Satz 1, denn in der umgekehrten Pyramide geht es nie hinauf. */
+function plan(ex, rec){
+  const used1 = rec && rec.w[0] != null ? rec.w[0] : topOf(ex);
+  const r1 = rec && rec.reps.length ? rec.reps[0] : null;
+  const t1 = toTotal(ex, used1, st.bw);
+  const anchor = r1 ? calibrate(ex, t1, r1) : t1;
+  const out = [];
   for(let n=1; n<=ex.sets; n++){
-    const val = n===1 ? v1 : fromTotal(ex, t1*(1 - ex.bd*(n-1)), st.bw);
+    const val = n===1 ? used1
+      : Math.min(used1, fromTotal(ex, anchor*(1 - ex.bd*(n-1)), st.bw));
     out.push({ n, val, total: toTotal(ex, val, st.bw), ratio: t1>0 ? toTotal(ex,val,st.bw)/t1 : 1 });
   }
   return out;
@@ -893,7 +904,7 @@ function vDay(){
         </div></div>`;
     }
 
-    const p = plan(ex);
+    const p = plan(ex, rec);
     const cur = rec.reps.length;
     const prev = lastSession(ex.id);
     const wOf = n => rec.w[n-1] != null ? rec.w[n-1] : p[n-1].val;
@@ -956,7 +967,8 @@ const num = v => parseFloat(String(v).replace(',','.')) || 0;
 function applyWeight(ex, rec, n, nv){
   if(n === 1){
     setTop(ex, nv);
-    const np = plan(ex);
+    rec.w[0] = nv;
+    const np = plan(ex, rec);
     rec.w = rec.w.map((v,k) => k === 0 ? nv : (k < rec.reps.length ? np[k].val : undefined));
     rec.w[0] = nv;
   } else {
@@ -1100,8 +1112,10 @@ function coach(ex, rec, p, cur){
     if(r >= ex.goal) return line(`Ziel erreicht. Nächstes Mal ${fmt(t + incOf(ex))} kg Zusatz.`);
     return '';
   }
-  if(r < ex.goal - 1)             return line(`Zu schwer. Passend wären ${fit()} kg.`);
-  if(cur === 1 && r >= ex.goal+3) return line(`Zu leicht. Passend wären ${fit()} kg.`);
+  if(r < ex.goal - 1)
+    return line(`Satz 1 blieb unter dem Ziel. Die folgenden Sätze sind nachgerechnet.`);
+  if(cur === 1 && r >= ex.goal+3)
+    return line(`Deutlich über dem Ziel. Nächstes Mal passen ${fit()} kg.`);
   if(cur === ex.sets && r >= ex.goal)
     return line(`Ziel erreicht. Nächstes Mal ${fmt(topOf(ex) + incOf(ex))} kg.`);
   return '';
@@ -1437,7 +1451,7 @@ document.addEventListener('click', e => {
     const n = Number(ns), ex = findEx(id);
     const rec = st.sess.ex.find(x => x.id === id);
     const box = document.getElementById('wv-'+id);
-    const cur = box ? num(box.value) : (rec.w[n-1] != null ? rec.w[n-1] : plan(ex)[n-1].val);
+    const cur = box ? num(box.value) : (rec.w[n-1] != null ? rec.w[n-1] : plan(ex, rec)[n-1].val);
     // Beim Band geht es stufenweise durch die Farben, nicht in Kilo.
     const nv = ex.mode === 'bw' && (cur < 0 || (cur === 0 && Number(dir) < 0))
       ? bandMove(cur, Number(dir))
@@ -1477,7 +1491,7 @@ document.addEventListener('click', e => {
     const rec = st.sess.ex.find(x => x.id === id);
     const reps = parseInt(document.getElementById('rv-'+id).value) || 0;
     const wbox = document.getElementById('wv-'+id);
-    const w = wbox ? Math.max(0, num(wbox.value)) : (rec.w[n-1] != null ? rec.w[n-1] : plan(ex)[n-1].val);
+    const w = wbox ? Math.max(0, num(wbox.value)) : (rec.w[n-1] != null ? rec.w[n-1] : plan(ex, rec)[n-1].val);
     if(n === 1) setTop(ex, w);
     const neu = n > rec.reps.length;
     rec.reps[n-1] = reps; rec.w[n-1] = w;
@@ -1507,7 +1521,7 @@ document.addEventListener('click', e => {
     d.ex.forEach((ex, i) => {
       const reps = st.sess.ex[i].reps; if(!reps.length) return;
       const used = st.sess.ex[i].w;
-      const p = plan(ex), oldTop = topOf(ex);
+      const p = plan(ex, st.sess.ex[i]), oldTop = topOf(ex);
       const base = used[0] != null ? used[0] : p[0].val;   // was wirklich auf der Stange lag
       setTop(ex, nextTop(ex, base, reps[0], (lastSession(ex.id) || {sets:[]}).sets[0]));
       entry.ex.push({ id:ex.id, name:ex.name, oldTop, newTop:topOf(ex), mode:ex.mode,
