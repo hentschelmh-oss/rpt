@@ -323,7 +323,7 @@ const DEFAULTS = {
   // ACHTUNG: v nur hochzählen, wenn der gespeicherte Stand absichtlich
   // verworfen werden soll. Sonst sind Verlauf und Gewichte weg. Für
   // Strukturänderungen stattdessen migrate() erweitern.
-  v: 9,
+  v: 10,
   bw: 80,                                  // Körpergewicht für Klimmzüge
   sound: true,                             // Signalton am Pausenende
   // Freiwilliger Zusatzblock. Zählt bewusst nicht in die Wochenserie:
@@ -346,7 +346,7 @@ const DEFAULTS = {
     { id:'d1', name:'Tag 1', sub:'Deadlift · Overhead Press · Bizeps', ex:[
       {id:'dl',  name:'Deadlift',       goal:6,  sets:2, bd:.10, mode:'side', bar:20, top:{}, inc:2.5, rest:240},
       {id:'ohp', name:'Overhead Press', goal:8,  sets:3, bd:.05, mode:'side', bar:20, top:{}, inc:0, rest:180},
-      {id:'bi',  name:'Bizeps',         goal:10, sets:2, bd:.10, mode:'side', bar:0, top:{}, inc:0, rest:90},
+      {id:'bi',  name:'Bizeps',         goal:10, sets:2, bd:.10, mode:'side', bar:10, top:{}, inc:0, rest:90},
     ]},
     { id:'d2', name:'Tag 2', sub:'Bankdrücken · Seal Row · Trizeps', ex:[
       {id:'bp',  name:'Bankdrücken',    goal:8,  sets:3, bd:.05, mode:'side', bar:20, top:{}, inc:0, rest:180},
@@ -356,7 +356,7 @@ const DEFAULTS = {
     { id:'d3', name:'Tag 3', sub:'Squat · Klimmzüge · Bizeps', ex:[
       {id:'sq',  name:'Squat',          goal:8,  sets:3, bd:.10, mode:'side', bar:20, top:{}, inc:2.5, rest:240},
       {id:'cu',  name:'Klimmzüge',      goal:8,  sets:3, bd:0,   mode:'bw',   bar:0, top:{}, inc:0, rest:180},
-      {id:'bi',  name:'Bizeps',         goal:10, sets:2, bd:.10, mode:'side', bar:0, top:{}, inc:0, rest:90},
+      {id:'bi',  name:'Bizeps',         goal:10, sets:2, bd:.10, mode:'side', bar:10, top:{}, inc:0, rest:90},
     ]},
   ],
   log: []   // { date, dayId, gym, ex:[{id,name,sets:[{val,total,reps}],oldTop,newTop}] }
@@ -377,7 +377,8 @@ function upgrade(p){
   if(p.v === 6) migrate6(p);
   if(p.v === 7) migrate7(p);
   if(p.v === 8) migrate8(p);
-  if(p.v !== 9) return null;
+  if(p.v === 9) migrate9(p);
+  if(p.v !== 10) return null;
   backfill(p);
   return p;
 }
@@ -510,6 +511,54 @@ function migrate8(p){
   p.v = 9;
 }
 
+/* v9 -> v10: beim Zusammenlegen der beiden Bizeps-Übungen waren nur id und
+   Arbeitsgewicht vereinheitlicht worden, die übrigen Einstellungen liefen
+   weiter auseinander. An Tag 1 rechnete die App eine Stange dazu, an Tag 3
+   nicht. Dasselbe Gewicht ergab so zwei verschiedene Gesamtlasten und einen
+   Verlauf, der hin und her sprang.
+
+   Ab hier steht in ex.bar das Gewicht der Stange statt eines Schalters auf
+   die eine Stange der Ausrüstung. Übungen, die an mehreren Tagen stehen,
+   werden angeglichen, und die alten Einträge mit der richtigen Formel
+   nachgerechnet. Gewichte und Wiederholungen bleiben unangetastet. */
+function migrate9(p){
+  const bar0 = (p.equip && p.equip.bar) || 20;
+  const first = {};
+  (p.days || []).forEach(d => (d.ex || []).forEach(e => {
+    e.bar = e.id === 'bi' ? 10            // SZ-Stange am Scottpult
+          : e.bar > 0 ? bar0 : 0;
+    if(!first[e.id]) first[e.id] = e;
+  }));
+  const keys = ['name','goal','low','sets','bd','mode','bar','step','inc','rest'];
+  (p.days || []).forEach(d => (d.ex || []).forEach(e => {
+    const f = first[e.id];
+    if(f && f !== e) keys.forEach(k => { e[k] = f[k]; });
+  }));
+  (p.log || []).forEach(l => (l.ex || []).forEach(e => {
+    const f = first[e.id];
+    if(!f || f.mode !== 'side') return;
+    (e.sets || []).forEach(x => { x.total = (f.bar > 0 ? f.bar : 0) + 2*x.val; });
+  }));
+  p.v = 10;
+
+  /* Die Arbeitsgewichte stammen teils noch aus einer Zeit, in der die
+     Steigerung eine Wiederholung mehr verlangte und es kein Zurück gab.
+     Deshalb einmal die jüngste Einheit jeder Übung nach den heutigen
+     Regeln nachrechnen. Danach läuft alles wieder von selbst. */
+  const save0 = st, days0 = p.days;
+  st = p;
+  p.days.forEach(d => d.ex.forEach(ex => {
+    for(let i = p.log.length - 1; i >= 0; i--){
+      const e = p.log[i].ex.find(x => x.id === ex.id);
+      if(e && e.sets && e.sets.length){
+        ex.top = nextTop(ex, e.sets[0].val, e.sets[0].reps);
+        break;
+      }
+    }
+  }));
+  st = save0;
+}
+
 /* ---------- Rechnen ---------- */
 const round = (x, step) => Math.round(x/step)*step;
 
@@ -521,7 +570,18 @@ function stepOf(ex){
   if(ex.step > 0) return ex.step;
   return ex.mode === 'total' ? (eq().stack || 1) : eq().step;
 }
-function barOf(ex){ return (ex.mode === 'side' && ex.bar > 0) ? eq().bar : 0; }
+/* In ex.bar steht, was die Stange dieser Übung wiegt. Eine SZ-Stange am
+   Scottpult wiegt nicht dasselbe wie die Langhantel, deshalb gehört das an
+   die Übung und nicht in die Ausrüstung. */
+function barOf(ex){ return ex.mode === 'side' && ex.bar > 0 ? ex.bar : 0; }
+
+/* Leangains arbeitet nicht mit einer Zielzahl, sondern mit einer Spanne.
+   ex.goal ist das obere Ende: erreicht heißt steigern. ex.low ist das untere:
+   darunter war das Gewicht zu hoch und wird neu berechnet. Dazwischen bleibt
+   es stehen und du versuchst beim nächsten Mal eine Wiederholung mehr.
+   Die Spannen des Guides sind 4 bis 6 beim Kreuzheben, 6 bis 8 bei den
+   übrigen Grundübungen und 8 bis 12 bei Isolation. */
+function lowOf(ex){ return ex.low > 0 ? Math.min(ex.low, ex.goal) : Math.max(1, ex.goal - 2); }
 /* Ein Arbeitsgewicht je Übung, studioübergreifend. Das Studio bestimmt nur,
    auf welche Last sich das auflegen lässt, nicht wie stark du bist. */
 function topOf(ex){
@@ -1052,26 +1112,26 @@ function suggestStart(ex){
    wegnehmen, dann am eigenen Körpergewicht hängen, und erst dann Gewicht
    dranhängen. Alles auf einer Achse: minus ist Band, null ist blank,
    plus ist Zusatzgewicht. */
-/* Zwei Einheiten in Folge deutlich unter dem Ziel, und beide mit demselben
-   Gewicht: das ist ein Hänger, kein schlechter Tag. */
-function stalled(ex, base, reps, prev){
-  return reps <= ex.goal - 2 && prev
-      && Math.abs(prev.val - base) < 1e-9 && prev.reps <= ex.goal - 2;
-}
-
-function nextBw(ex, cur, reps, prev){
+function nextBw(ex, cur, reps){
   if(cur < 0){                                   // noch am Band
-    if(reps >= ex.goal) return bandMove(cur, 1);            // dünneres Band
-    if(stalled(ex, cur, reps, prev)) return bandMove(cur, -1);  // dickeres Band
+    if(reps >= ex.goal)    return bandMove(cur, 1);   // dünneres Band
+    if(reps < lowOf(ex))   return bandMove(cur, -1);  // dickeres Band
     return cur;
   }
   if(cur === 0){                                 // am eigenen Körpergewicht
-    return reps >= 10 ? 5 : 0;                   // Guide: ab 10 sauberen Wdh. beladen
+    if(reps >= 10)         return 5;             // Guide: ab 10 sauberen Wdh. beladen
+    if(reps < lowOf(ex))   return bandMove(0, -1);
+    return 0;
   }
-  if(reps >= ex.goal) return round(cur, stepOf(ex)) + incOf(ex);
-  if(stalled(ex, cur, reps, prev))
-    return fromTotal(ex, toTotal(ex, cur, st.bw) * .9, st.bw, true);
+  if(reps >= ex.goal)  return round(cur, stepOf(ex)) + incOf(ex);
+  if(reps < lowOf(ex)) return fitWeight(ex, cur, reps);
   return cur;
+}
+
+/* Das Gewicht, mit dem die gefahrenen Wiederholungen das obere Ende der
+   Spanne getroffen hätten. Abgerundet, damit es auflegbar ist. */
+function fitWeight(ex, base, reps){
+  return fromTotal(ex, calibrate(ex, toTotal(ex, base, st.bw), reps), st.bw, true);
 }
 
 /* Das Arbeitsgewicht für das nächste Mal. Ziel erreicht oder übertroffen:
@@ -1079,11 +1139,10 @@ function nextBw(ex, cur, reps, prev){
    Zwei Wiederholungen oder mehr drunter, und das zum zweiten Mal in Folge:
    zurück um 10 %. Ein einzelner schwacher Tag ändert nichts, der sagt mehr
    über Schlaf und Essen als über die Kraft. */
-function nextTop(ex, base, reps, prev){
-  if(ex.mode === 'bw') return nextBw(ex, base, reps, prev);
+function nextTop(ex, base, reps){
+  if(ex.mode === 'bw') return nextBw(ex, base, reps);
   if(reps >= ex.goal)  return round(base, stepOf(ex)) + incOf(ex);
-  if(stalled(ex, base, reps, prev))
-    return fromTotal(ex, toTotal(ex, base, st.bw) * .9, st.bw, true);
+  if(reps < lowOf(ex)) return fitWeight(ex, base, reps);
   return base;
 }
 
@@ -1091,7 +1150,7 @@ function nextTop(ex, base, reps, prev){
 function coach(ex, rec, p, cur){
   if(!cur) return '';
   const r = rec.reps[0], line = t => `<div class="hint">${t}</div>`;
-  const fit = () => fmt(fromTotal(ex, calibrate(ex, p[0].total, r), st.bw));
+  const fit = () => fmt(fitWeight(ex, p[0].val, r));
 
   if(ex.mode === 'bw'){
     const t = topOf(ex);
@@ -1101,21 +1160,21 @@ function coach(ex, rec, p, cur){
         return line(nx === 0 ? 'Ziel erreicht. Nächstes Mal ohne Band.'
           : `Ziel erreicht. Nächstes Mal ${bandName(nx)}.`);
       }
-      if(r < 3) return line(`Unter 3 Wdh. — nimm ${bandName(bandMove(t, -1))}.`);
+      if(r < lowOf(ex)) return line(`Unter der Spanne. Nächstes Mal ${bandName(bandMove(t, -1))}.`);
       return line(`Noch ${ex.goal - r} Wdh. bis zum nächsten Band.`);
     }
     if(t === 0){
       if(r >= 10) return line('Bereit für Zusatzgewicht: nächstes Mal 5 kg.');
-      if(r < 3)   return line('Unter 3 Wdh. — lieber wieder mit Band.');
+      if(r < lowOf(ex)) return line(`Unter der Spanne. Nächstes Mal ${bandName(bandMove(0, -1))}.`);
       return line(`Noch ${10 - r} Wdh. bis Zusatzgewicht.`);
     }
     if(r >= ex.goal) return line(`Ziel erreicht. Nächstes Mal ${fmt(t + incOf(ex))} kg Zusatz.`);
     return '';
   }
-  if(r < ex.goal - 1)
-    return line(`Satz 1 blieb unter dem Ziel. Die folgenden Sätze sind nachgerechnet.`);
-  if(cur === 1 && r >= ex.goal+3)
-    return line(`Deutlich über dem Ziel. Nächstes Mal passen ${fit()} kg.`);
+  if(r < lowOf(ex))
+    return line(`Unter der Spanne. Nächstes Mal mit ${fit()} kg starten.`);
+  if(r < ex.goal)
+    return line(`In der Spanne. Gewicht bleibt, ${ex.goal - r} Wdh. fehlen zur Steigerung.`);
   if(cur === ex.sets && r >= ex.goal)
     return line(`Ziel erreicht. Nächstes Mal ${fmt(topOf(ex) + incOf(ex))} kg.`);
   return '';
@@ -1223,7 +1282,10 @@ function vEdit(){
         ${ex.mode==='side'?'(je Seite)':ex.mode==='bw'?'(minus = Hilfe durch das Band)':''}</label>
         <input type="number" inputmode="decimal" step="any" id="f-top" value="${topOf(ex)}"></div>
       <div class="grid2">
-        <div class="field"><label>Ziel-Wdh.</label><input type="number" id="f-goal" value="${ex.goal}"></div>
+        <div class="field"><label>Spanne ab (halten)</label>
+          <input type="number" inputmode="numeric" id="f-low" value="${lowOf(ex)}"></div>
+        <div class="field"><label>Spanne bis (steigern)</label>
+          <input type="number" inputmode="numeric" id="f-goal" value="${ex.goal}"></div>
         <div class="field"><label>Sätze</label><input type="number" id="f-sets" value="${ex.sets}"></div>
       </div>
       <div class="grid2">
@@ -1235,8 +1297,8 @@ function vEdit(){
           ${opt('side','je Seite',ex.mode)}${opt('total','Gesamtgewicht',ex.mode)}${opt('bw','Körpergewicht + Zusatz',ex.mode)}</select></div>
       </div>
       <div class="grid2">
-        <div class="field"><label>Stange</label><select id="f-bar">
-          ${opt(1,'mit Stange ('+fmt(eq().bar)+' kg)',ex.bar>0?1:0)}${opt(0,'ohne Stange',ex.bar>0?1:0)}</select></div>
+        <div class="field"><label>Stange wiegt (kg, 0 = ohne Stange)</label>
+          <input type="number" inputmode="decimal" step="any" id="f-bar" value="${ex.bar||0}"></div>
         <div class="field"><label>Eigener Schritt (0 = Standard)</label>
           <input type="number" inputmode="decimal" step="any" id="f-step" value="${ex.step||0}"></div>
       </div>
@@ -1327,12 +1389,7 @@ function reapply(li, exId){
   if(!entry || !ex) return false;
   const r = entry.sets[0].reps;
   let nt = entry.oldTop;
-  let prev = null;
-  for(let i = li-1; i >= 0; i--){
-    const q = st.log[i].ex.find(x => x.id === exId);
-    if(q && q.sets && q.sets.length){ prev = q.sets[0]; break; }
-  }
-  nt = nextTop(ex, entry.sets[0].val, r, prev);
+  nt = nextTop(ex, entry.sets[0].val, r);
   const changed = nt !== entry.newTop;
   entry.newTop = nt; setTop(ex, nt);
   return changed;
@@ -1523,7 +1580,7 @@ document.addEventListener('click', e => {
       const used = st.sess.ex[i].w;
       const p = plan(ex, st.sess.ex[i]), oldTop = topOf(ex);
       const base = used[0] != null ? used[0] : p[0].val;   // was wirklich auf der Stange lag
-      setTop(ex, nextTop(ex, base, reps[0], (lastSession(ex.id) || {sets:[]}).sets[0]));
+      setTop(ex, nextTop(ex, base, reps[0]));
       entry.ex.push({ id:ex.id, name:ex.name, oldTop, newTop:topOf(ex), mode:ex.mode,
         sets: reps.map((r, n) => {
           const v = used[n] != null ? used[n] : p[n].val;
@@ -1539,9 +1596,9 @@ document.addEventListener('click', e => {
   if(t.dataset.savex){
     const d = st.days.find(x => x.id===view.dayId), ex = d.ex.find(x => x.id===view.id);
     const num = id => parseFloat(String(document.getElementById(id).value).replace(',','.')) || 0;
-    setTop(ex, num('f-top')); ex.goal = Math.max(1, num('f-goal')); ex.sets = Math.min(5, Math.max(1, num('f-sets')));
+    setTop(ex, num('f-top')); ex.goal = Math.max(1, num('f-goal')); ex.low = Math.max(1, Math.min(num('f-low') || ex.goal-2, ex.goal)); ex.sets = Math.min(5, Math.max(1, num('f-sets')));
     ex.bd = parseFloat(document.getElementById('f-bd').value); ex.mode = document.getElementById('f-mode').value;
-    ex.bar = parseFloat(document.getElementById('f-bar').value) > 0 ? 20 : 0;
+    ex.bar = Math.max(0, num('f-bar'));
     ex.step = num('f-step'); ex.inc = num('f-inc'); ex.rest = num('f-rest') || 180;
     syncEx(ex); save(); view = {name:'day', id:d.id}; return render();
   }
