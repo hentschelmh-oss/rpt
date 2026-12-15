@@ -111,6 +111,10 @@ input[type=number]{font-family:var(--mono)}
 .after{margin-top:11px;padding-top:11px;border-top:1px solid var(--line);
   font-size:9px;font-weight:500;letter-spacing:.13em;text-transform:uppercase;
   color:var(--mute)}
+.warn{background:var(--panel);border:1px solid var(--red);border-radius:7px;
+  padding:14px 16px;margin-bottom:18px;font-size:13px;line-height:1.5;color:var(--fg)}
+.warn b{display:block;color:var(--red);margin-bottom:4px}
+.warn .btn{margin-top:12px}
 .drop{display:block;width:100%;margin-top:10px;background:none;border:0;padding:10px;
   font:500 11px/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;
   color:var(--dim);-webkit-tap-highlight-color:transparent}
@@ -383,17 +387,30 @@ function upgrade(p){
   return p;
 }
 
+// Absichtlich var: load() läuft weiter oben, bevor diese Zeile an der Reihe
+// ist. Ein let stünde dann noch in der Totzone und das Zuweisen würde die
+// ganze Seite abschiessen. Genau dieser Fehler war es heute Nacht.
+var loadErr = null;
+
 function load(){
   let raw = null;
   try { raw = S.getItem('rpt.state'); } catch(e){}
   try {
     if(raw){
-      const p = upgrade(JSON.parse(raw));
+      const old = JSON.parse(raw);
+      // Vor jedem Umbau eine Kopie des alten Standes beiseitelegen. Eine
+      // Umstellung schreibt auch in die Vergangenheit, und das lässt sich
+      // ohne Kopie nicht rückgängig machen.
+      if(old && old.v !== DEFAULTS.v) try { S.setItem('rpt.pre', raw); } catch(e){}
+      const p = upgrade(old);
       if(p) return p;
+      loadErr = 'Der gespeicherte Stand ließ sich nicht hochziehen.';
     }
-  } catch(e){}
-  // Hier anzukommen heisst: es lag etwas da, und es liess sich nicht lesen.
-  // Der alte Stand wird aufgehoben, damit ihn nichts ueberschreibt.
+  } catch(e){
+    loadErr = 'Der gespeicherte Stand ließ sich nicht lesen: ' + (e && e.message);
+  }
+  // Hier anzukommen heisst: es lag etwas da, und es kam nichts Lesbares an.
+  // Der alte Stand wird aufgehoben, damit ihn nichts überschreibt.
   if(raw) try { S.setItem('rpt.rescue', raw); } catch(e){}
   return JSON.parse(JSON.stringify(DEFAULTS));
 }
@@ -869,6 +886,16 @@ function vHome(){
   el.innerHTML = `<div class="top"><h1>Reverse&nbsp;Pyramid</h1>
       <button class="back" data-go='{"name":"set"}'>Einstellungen</button></div>
     ${habit()}
+    ${(() => {
+       let resc = null;
+       try { resc = S.getItem('rpt.rescue'); } catch(e){}
+       if(!resc) return '';
+       return `<div class="warn"><b>Deine Daten sind nicht verloren.</b>
+         Der gespeicherte Stand ließ sich beim Start nicht lesen und liegt
+         unangetastet beiseite. ${loadErr ? esc(loadErr) + ' ' : ''}
+         Tippe auf Wiederherstellen, oder melde dich, bevor du weitertrainierst.
+         <button class="btn" data-rescue="1">Wiederherstellen</button></div>`;
+     })()}
     <div class="eyebrow" style="margin-bottom:10px">Training wählen</div>
     ${(() => {
        const age = d => { const e = [...st.log].reverse().find(x => x.dayId === d.id);
@@ -1459,7 +1486,7 @@ document.addEventListener('click', e => {
   if(st.rest && Date.now() > st.rest.end && !e.target.closest('.clock')){
     st.rest = null; save(); keepAwake(false);
   }
-  const t = e.target.closest('[data-go],[data-edit],[data-rep],[data-wt],[data-log],[data-finish],[data-savex],[data-savebw],[data-skip],[data-didbackup],[data-sound],[data-ex],[data-saveeq],[data-saveextra],[data-fix],[data-fixcancel],[data-seed],[data-settop],[data-hist],[data-hfix],[data-hsave],[data-hdel],[data-drop]');
+  const t = e.target.closest('[data-go],[data-edit],[data-rep],[data-wt],[data-log],[data-finish],[data-savex],[data-savebw],[data-skip],[data-didbackup],[data-sound],[data-ex],[data-saveeq],[data-saveextra],[data-fix],[data-fixcancel],[data-seed],[data-settop],[data-hist],[data-hfix],[data-hsave],[data-hdel],[data-drop],[data-rescue]');
   if(!t) return;
   if(view.drop && !t.dataset.drop) view.drop = false;
 
@@ -1568,6 +1595,16 @@ document.addEventListener('click', e => {
 
   // Zweimal tippen statt einer Systemabfrage: der erste Tipp entsichert,
   // der zweite wirft weg. Jede andere Taste entschärft wieder.
+  if(t.dataset.rescue){
+    try {
+      const p = upgrade(JSON.parse(S.getItem('rpt.rescue')));
+      if(!p) return alert('Die Kopie lässt sich nicht hochziehen. Bitte melde dich.');
+      st = p; delete st.recalc; try { recalcTops(); } catch(e){}
+      save(); S.removeItem('rpt.rescue'); loadErr = null;
+      view = {name:'home'}; return render();
+    } catch(e){ return alert('Die Kopie ließ sich nicht lesen: ' + e.message); }
+  }
+
   if(t.dataset.drop){
     if(!view.drop){ view.drop = true; view.keep = window.scrollY; return render(); }
     st.sess = null; st.rest = null; save(); keepAwake(false);
