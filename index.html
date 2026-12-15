@@ -1189,16 +1189,18 @@ function nextTop(ex, base, reps){
 function why(ex){
   const l = lastSession(ex.id), s1 = l && l.sets && l.sets[0];
   if(!s1) return '';
+  // So kurz wie möglich: Einheiten, Zielzahl und Gewicht stehen eine Zeile
+  // weiter unten ohnehin. Hier nur das, was sonst nirgends steht.
   const bw = ex.mode === 'bw';
-  const war = bw ? bwLabel(s1.val, true) : fmt(s1.val) + ' kg';
+  const war = bw ? bwLabel(s1.val, true) : fmt(s1.val);
   const d = topOf(ex) - s1.val;
-  const k = s1.reps >= ex.goal ? ['Ziel erreicht', 'up']
-          : s1.reps >= lowOf(ex) ? ['in der Spanne', '']
-          : ['unter der Spanne', 'down'];
+  const k = s1.reps >= ex.goal ? ['erreicht', 'up']
+          : s1.reps >= lowOf(ex) ? ['knapp', '']
+          : ['zu schwer', 'down'];
   const nun = Math.abs(d) < 1e-9 ? 'bleibt'
             : bw ? bwLabel(topOf(ex), true)
-            : (d > 0 ? '+' : '&minus;') + fmt(Math.abs(d)) + ' kg';
-  return `<div class="why">Zuletzt ${war} &times; ${s1.reps}
+            : (d > 0 ? '+' : '&minus;') + fmt(Math.abs(d));
+  return `<div class="why">${war} &times; ${s1.reps}
     <b class="${k[1]}">${k[0]}</b> ${nun}</div>`;
 }
 
