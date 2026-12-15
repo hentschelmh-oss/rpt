@@ -384,13 +384,17 @@ function upgrade(p){
 }
 
 function load(){
+  let raw = null;
+  try { raw = S.getItem('rpt.state'); } catch(e){}
   try {
-    const r = S.getItem('rpt.state');
-    if(r){
-      const p = upgrade(JSON.parse(r));
+    if(raw){
+      const p = upgrade(JSON.parse(raw));
       if(p) return p;
     }
   } catch(e){}
+  // Hier anzukommen heisst: es lag etwas da, und es liess sich nicht lesen.
+  // Der alte Stand wird aufgehoben, damit ihn nichts ueberschreibt.
+  if(raw) try { S.setItem('rpt.rescue', raw); } catch(e){}
   return JSON.parse(JSON.stringify(DEFAULTS));
 }
 
@@ -541,22 +545,23 @@ function migrate9(p){
   }));
   p.v = 10;
 
-  /* Die Arbeitsgewichte stammen teils noch aus einer Zeit, in der die
-     Steigerung eine Wiederholung mehr verlangte und es kein Zurück gab.
-     Deshalb einmal die jüngste Einheit jeder Übung nach den heutigen
-     Regeln nachrechnen. Danach läuft alles wieder von selbst. */
-  const save0 = st, days0 = p.days;
-  st = p;
-  p.days.forEach(d => d.ex.forEach(ex => {
-    for(let i = p.log.length - 1; i >= 0; i--){
-      const e = p.log[i].ex.find(x => x.id === ex.id);
+  // Das Nachrechnen der Arbeitsgewichte braucht den fertigen Zustand und
+  // passiert deshalb erst nach dem Laden, nicht hier drin.
+  p.recalc = 1;
+}
+
+/* Die jüngste Einheit jeder Übung einmal nach den heutigen Regeln
+   nachrechnen. Läuft nur, wenn eine Migration das angefordert hat. */
+function recalcTops(){
+  st.days.forEach(d => d.ex.forEach(ex => {
+    for(let i = st.log.length - 1; i >= 0; i--){
+      const e = st.log[i].ex.find(x => x.id === ex.id);
       if(e && e.sets && e.sets.length){
-        ex.top = nextTop(ex, e.sets[0].val, e.sets[0].reps);
+        setTop(ex, nextTop(ex, e.sets[0].val, e.sets[0].reps));
         break;
       }
     }
   }));
-  st = save0;
 }
 
 /* ---------- Rechnen ---------- */
@@ -1682,6 +1687,20 @@ document.addEventListener('change', e => {
 if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// Nachrechnen, falls eine Migration es angefordert hat
+if(st.recalc){ delete st.recalc; try { recalcTops(); } catch(e){} save(); }
+
+// Ein beiseitegelegter Stand aus einem gescheiterten Ladeversuch
+try {
+  const resc = S.getItem('rpt.rescue');
+  if(resc && !st.log.length){
+    const p = upgrade(JSON.parse(resc));
+    if(p){ st = p; delete st.recalc; try { recalcTops(); } catch(e){} save();
+      S.removeItem('rpt.rescue'); }
+  }
+} catch(e){}
+
 render();
 scheduleBeep();
 syncWake();
