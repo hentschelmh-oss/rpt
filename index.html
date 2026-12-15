@@ -111,6 +111,12 @@ input[type=number]{font-family:var(--mono)}
 .after{margin-top:11px;padding-top:11px;border-top:1px solid var(--line);
   font-size:9px;font-weight:500;letter-spacing:.13em;text-transform:uppercase;
   color:var(--mute)}
+.why{font-size:11px;color:var(--mute);font-weight:500;letter-spacing:.02em;
+  margin:-2px 0 12px}
+.why b{font-weight:600;color:var(--dim)}
+.why b.up{color:var(--fg)}
+.why b.down{color:var(--red)}
+.why b::before,.why b::after{content:"  ·  ";color:var(--line);font-weight:500}
 .warn{background:var(--panel);border:1px solid var(--red);border-radius:7px;
   padding:14px 16px;margin-bottom:18px;font-size:13px;line-height:1.5;color:var(--fg)}
 .warn b{display:block;color:var(--red);margin-bottom:4px}
@@ -1042,7 +1048,7 @@ function vDay(){
 
     return `<div class="ex"><div class="ex-head"><h2>${esc(ex.name)}</h2>${unitTag(ex)}
       <button class="gear" data-edit="${ex.id}">&#9881;</button></div>
-      <div class="pyr">${rows}</div>${coach(ex, rec, p, cur)}${body}</div>`;
+      ${cur ? '' : why(ex)}<div class="pyr">${rows}</div>${coach(ex, rec, p, cur)}${body}</div>`;
   }).join('')
   + (started ? `<button class="btn primary" data-finish="1">${
        done ? 'Einheit abschließen'
@@ -1176,6 +1182,24 @@ function nextTop(ex, base, reps){
   if(reps >= ex.goal)  return round(base, stepOf(ex)) + incOf(ex);
   if(reps < lowOf(ex)) return fitWeight(ex, base, reps);
   return base;
+}
+
+/* Warum das Gewicht heute so dasteht. Eine Zeile vor dem ersten Satz:
+   was zuletzt lag, wo das in der Spanne landete, was daraus folgt. */
+function why(ex){
+  const l = lastSession(ex.id), s1 = l && l.sets && l.sets[0];
+  if(!s1) return '';
+  const bw = ex.mode === 'bw';
+  const war = bw ? bwLabel(s1.val, true) : fmt(s1.val) + ' kg';
+  const d = topOf(ex) - s1.val;
+  const k = s1.reps >= ex.goal ? ['Ziel erreicht', 'up']
+          : s1.reps >= lowOf(ex) ? ['in der Spanne', '']
+          : ['unter der Spanne', 'down'];
+  const nun = Math.abs(d) < 1e-9 ? 'bleibt'
+            : bw ? bwLabel(topOf(ex), true)
+            : (d > 0 ? '+' : '&minus;') + fmt(Math.abs(d)) + ' kg';
+  return `<div class="why">Zuletzt ${war} &times; ${s1.reps}
+    <b class="${k[1]}">${k[0]}</b> ${nun}</div>`;
 }
 
 /* Höchstens ein Hinweis je Übung, und immer nur eine Zeile. */
