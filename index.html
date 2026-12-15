@@ -120,6 +120,9 @@ input[type=number]{font-family:var(--mono)}
 .warn{background:var(--panel);border:1px solid var(--red);border-radius:7px;
   padding:14px 16px;margin-bottom:18px;font-size:13px;line-height:1.5;color:var(--fg)}
 .warn b{display:block;color:var(--red);margin-bottom:4px}
+.warn.fresh{display:block;width:100%;text-align:left;border-color:var(--dark);
+  font:inherit;font-size:13px}
+.warn.fresh b{color:var(--fg)}
 .warn .btn{margin-top:12px}
 .drop{display:block;width:100%;margin-top:10px;background:none;border:0;padding:10px;
   font:500 11px/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;
@@ -892,6 +895,8 @@ function vHome(){
   el.innerHTML = `<div class="top"><h1>Reverse&nbsp;Pyramid</h1>
       <button class="back" data-go='{"name":"set"}'>Einstellungen</button></div>
     ${habit()}
+    ${fresh ? '<button class="warn fresh" data-fresh="1"><b>Neue Fassung bereit.</b>'
+      + 'Tippen zum Laden. Deine laufende Einheit bleibt erhalten.</button>' : ''}
     ${(() => {
        let resc = null;
        try { resc = S.getItem('rpt.rescue'); } catch(e){}
@@ -1376,6 +1381,8 @@ function vSettings(){
    + `<div class="ex" style="padding:16px">
       <div class="field"><label>Körpergewicht (kg) — Basis für Klimmzüge</label>
         <input type="number" inputmode="decimal" step="any" id="f-bw" value="${st.bw}"></div>
+      <div class="field" style="margin-bottom:18px"><label>Fassung</label>
+        <div style="font:500 14px var(--mono);color:var(--mute)">${APP_V}</div></div>
       <div class="field"><label>Kraftzuwachs messen ab</label>
         <input type="date" id="f-gain" value="${st.gainFrom || ''}"></div>
       <p style="font-size:12px;color:var(--mute);margin:-4px 0 12px;line-height:1.5">
@@ -1512,7 +1519,7 @@ document.addEventListener('click', e => {
   if(st.rest && Date.now() > st.rest.end && !e.target.closest('.clock')){
     st.rest = null; save(); keepAwake(false);
   }
-  const t = e.target.closest('[data-go],[data-edit],[data-rep],[data-wt],[data-log],[data-finish],[data-savex],[data-savebw],[data-skip],[data-didbackup],[data-sound],[data-ex],[data-saveeq],[data-saveextra],[data-fix],[data-fixcancel],[data-seed],[data-settop],[data-hist],[data-hfix],[data-hsave],[data-hdel],[data-drop],[data-rescue]');
+  const t = e.target.closest('[data-go],[data-edit],[data-rep],[data-wt],[data-log],[data-finish],[data-savex],[data-savebw],[data-skip],[data-didbackup],[data-sound],[data-ex],[data-saveeq],[data-saveextra],[data-fix],[data-fixcancel],[data-seed],[data-settop],[data-hist],[data-hfix],[data-hsave],[data-hdel],[data-drop],[data-rescue],[data-fresh]');
   if(!t) return;
   if(view.drop && !t.dataset.drop) view.drop = false;
 
@@ -1621,6 +1628,8 @@ document.addEventListener('click', e => {
 
   // Zweimal tippen statt einer Systemabfrage: der erste Tipp entsichert,
   // der zweite wirft weg. Jede andere Taste entschärft wieder.
+  if(t.dataset.fresh){ location.reload(); return; }
+
   if(t.dataset.rescue){
     try {
       const p = upgrade(JSON.parse(S.getItem('rpt.rescue')));
@@ -1749,7 +1758,26 @@ document.addEventListener('change', e => {
 // Bittet iOS, den Speicher dauerhaft zu behalten statt ihn bei Bedarf zu räumen
 if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
-if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+/* Welche Fassung gerade läuft. Steht unten in den Einstellungen, damit
+   nach einem Update nicht geraten werden muss. */
+const APP_V = 'rpt-v40';
+
+/* Eine neue Fassung wird sofort übernommen. Läuft gerade eine Einheit,
+   wird nicht ungefragt neu geladen, sondern oben ein Hinweis gezeigt. */
+let fresh = false;
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      if(!w) return;
+      w.addEventListener('statechange', () => {
+        if(w.state !== 'activated') return;
+        if(st.sess){ fresh = true; render(); } else location.reload();
+      });
+    });
+    setInterval(() => reg.update().catch(() => {}), 60*60*1000);
+  }).catch(() => {});
+}
 
 // Nachrechnen, falls eine Migration es angefordert hat
 if(st.recalc){ delete st.recalc; try { recalcTops(); } catch(e){} save(); }
