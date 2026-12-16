@@ -334,7 +334,7 @@ const DEFAULTS = {
   // ACHTUNG: v nur hochzählen, wenn der gespeicherte Stand absichtlich
   // verworfen werden soll. Sonst sind Verlauf und Gewichte weg. Für
   // Strukturänderungen stattdessen migrate() erweitern.
-  v: 10,
+  v: 11,
   bw: 80,                                  // Körpergewicht für Klimmzüge
   sound: true,                             // Signalton am Pausenende
   // Freiwilliger Zusatzblock. Zählt bewusst nicht in die Wochenserie:
@@ -352,7 +352,7 @@ const DEFAULTS = {
   backupEvery: 3,                          // nach wie vielen Einheiten erinnert wird
   // Eine Ausrüstung, kein Umschalten. Der kleinste Schritt ist der gröbste,
   // den du irgendwo vorfindest, damit jede Last überall auflegbar ist.
-  equip: {bar:20, step:1.25, stack:1, plates:[20,15,10,5,2.5,1.25]},
+  equip: {bar:20, step:1.25, stack:5, plates:[20,15,10,5,2.5,1.25]},
   days: [
     { id:'d1', name:'Tag 1', sub:'Deadlift · Overhead Press · Bizeps', ex:[
       {id:'dl',  name:'Deadlift',       goal:6,  sets:2, bd:.10, mode:'side', bar:20, top:{}, inc:2.5, rest:240},
@@ -379,6 +379,22 @@ let st = load(), view = {name:'home'}, timer = null;
    Speicher des Geräts genauso wie für eine eingelesene Sicherung, sonst
    kommt eine alte Sicherung in einer Form zurück, die die App nicht mehr
    versteht. Gibt null zurück, wenn daraus nichts zu machen ist. */
+/* v10 -> v11: Der Turm am Trizepsgeraet geht in 5er-Schritten, nicht in 1er.
+   Ein alter Stand mit dem Platzhalter 1 wird auf 5 gezogen, ein selbst
+   eingetragener anderer Wert bleibt. Tops wandern aufs neue Raster. */
+function migrate10(p){
+  if(!p.equip || !(p.equip.stack > 1)) {
+    if(!p.equip) p.equip = {};
+    p.equip.stack = 5;
+    const g = 5;
+    (p.days||[]).forEach(d => (d.ex||[]).forEach(e => {
+      if(e.mode === 'total' && e.top > 0 && !(e.step > 0))
+        e.top = Math.max(g, Math.round(e.top/g)*g);
+    }));
+  }
+  p.v = 11;
+}
+
 function upgrade(p){
   if(!p || typeof p !== 'object') return null;
   if(p.v === 2) migrate(p);
@@ -389,7 +405,8 @@ function upgrade(p){
   if(p.v === 7) migrate7(p);
   if(p.v === 8) migrate8(p);
   if(p.v === 9) migrate9(p);
-  if(p.v !== 10) return null;
+  if(p.v === 10) migrate10(p);
+  if(p.v !== 11) return null;
   backfill(p);
   return p;
 }
@@ -429,7 +446,7 @@ function backfill(p){
   if(!p.equip) p.equip = JSON.parse(JSON.stringify(DEFAULTS.equip));
   const e = p.equip;
   if(!(e.step > 0)) e.step = 2.5;
-  if(!(e.stack > 0)) e.stack = 1;
+  if(!(e.stack > 0)) e.stack = 5;
   if(!(e.bar >= 0)) e.bar = 20;
   if(!Array.isArray(e.plates) || !e.plates.length) e.plates = [20,15,10,5,2.5];
   (p.days||[]).forEach(d => (d.ex||[]).forEach(e => {
@@ -1758,7 +1775,7 @@ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().c
 
 /* Welche Fassung gerade läuft. Steht unten in den Einstellungen, damit
    nach einem Update nicht geraten werden muss. */
-const APP_V = 'rpt-v42';
+const APP_V = 'rpt-v43';
 
 /* Eine neue Fassung wird sofort übernommen. Läuft gerade eine Einheit,
    wird nicht ungefragt neu geladen, sondern oben ein Hinweis gezeigt. */
