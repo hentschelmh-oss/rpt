@@ -111,12 +111,10 @@ input[type=number]{font-family:var(--mono)}
 .after{margin-top:11px;padding-top:11px;border-top:1px solid var(--line);
   font-size:9px;font-weight:500;letter-spacing:.13em;text-transform:uppercase;
   color:var(--mute)}
-.why{font-size:11px;color:var(--mute);font-weight:500;letter-spacing:.02em;
-  padding:0 16px 11px;margin:-6px 0 0}
-.why b{font-weight:600;color:var(--dim)}
-.why b.up{color:var(--fg)}
-.why b.down{color:var(--red)}
-.why b::before,.why b::after{content:"  ·  ";color:var(--line);font-weight:500}
+.hint b{font-weight:600;color:var(--dim)}
+.hint b.up{color:var(--fg)}
+.hint b.down{color:var(--red)}
+.hint b::before,.hint b::after{content:"  ·  ";color:var(--line);font-weight:400}
 .warn{background:var(--panel);border:1px solid var(--red);border-radius:7px;
   padding:14px 16px;margin-bottom:18px;font-size:13px;line-height:1.5;color:var(--fg)}
 .warn b{display:block;color:var(--red);margin-bottom:4px}
@@ -1053,7 +1051,7 @@ function vDay(){
 
     return `<div class="ex"><div class="ex-head"><h2>${esc(ex.name)}</h2>${unitTag(ex)}
       <button class="gear" data-edit="${ex.id}">&#9881;</button></div>
-      ${cur ? '' : why(ex)}<div class="pyr">${rows}</div>${coach(ex, rec, p, cur)}${body}</div>`;
+      <div class="pyr">${rows}</div>${cur ? coach(ex, rec, p, cur) : why(ex)}${body}</div>`;
   }).join('')
   + (started ? `<button class="btn primary" data-finish="1">${
        done ? 'Einheit abschließen'
@@ -1205,7 +1203,7 @@ function why(ex){
   const nun = Math.abs(d) < 1e-9 ? 'bleibt'
             : bw ? bwLabel(topOf(ex), true)
             : (d > 0 ? '+' : '&minus;') + fmt(Math.abs(d));
-  return `<div class="why">${war} &times; ${s1.reps}
+  return `<div class="hint">${war} &times; ${s1.reps}
     <b class="${k[1]}">${k[0]}</b> ${nun}</div>`;
 }
 
@@ -1760,7 +1758,7 @@ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().c
 
 /* Welche Fassung gerade läuft. Steht unten in den Einstellungen, damit
    nach einem Update nicht geraten werden muss. */
-const APP_V = 'rpt-v41';
+const APP_V = 'rpt-v42';
 
 /* Eine neue Fassung wird sofort übernommen. Läuft gerade eine Einheit,
    wird nicht ungefragt neu geladen, sondern oben ein Hinweis gezeigt. */
@@ -1777,6 +1775,11 @@ if('serviceWorker' in navigator){
     });
     setInterval(() => reg.update().catch(() => {}), 60*60*1000);
   }).catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if(reloaded) return; reloaded = true;
+    if(!st.sess) location.reload(); else { fresh = true; render(); }
+  });
 }
 
 // Nachrechnen, falls eine Migration es angefordert hat
